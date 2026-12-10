@@ -9,7 +9,7 @@ Three storage tiers, and only `zr` knows how to talk to them:
 
 | Tier | What lives there | Mutability |
 |---|---|---|
-| `~/Zotero/` | items, PDFs, metadata, `zotero.sqlite` | **read-only** from this tool; new items added via the connector API |
+| `~/Zotero/` | items, PDFs, metadata, `zotero.sqlite` | the sqlite file is **read-only** from this tool; new items go in via the connector API, edits via Zotero's local Web API |
 | `data/` | parsed transcripts, OpenAlex responses, per-paper notes | rebuildable cache — safe to delete |
 | `workspace/<project>/` | one directory per research question | the durable research output |
 
@@ -25,6 +25,7 @@ skill — go through the CLI. Extend the CLI first, then let skills use it.
 | `cli.py` | the [Typer](https://typer.tiangolo.com/) app — every `zr` subcommand, plus the cosmetic aliases. Thin: parses args, calls a module, renders with `rich`. |
 | `zot.py` | **read-only** access to `zotero.sqlite` (items, collections, tags, attachments) and Better BibTeX citekey resolution. The only reader of the Zotero DB. |
 | `import_.py` | adds items to Zotero through the local **connector API** (the path browser extensions use). Requires Zotero to be running. |
+| `localapi.py` | edits through Zotero's local Web API (`/api/`, Zotero 10+): write key from `/api/local/authorize`, version-checked `PATCH`, collection lookup by key, name or path. Requires Zotero to be running. |
 | `parse.py` | PDF → multimodal Markdown. MinerU (`mineru`) by default, `pymupdf4llm` fallback. Output lands in `data/transcripts/<key>/`. |
 | `openalex.py` | OpenAlex client — backward refs, forward citations, trends. Responses cached under `data/citations/`. |
 | `related.py` | composes `openalex` + `zot` to produce related work deduped against the library. |
@@ -42,6 +43,7 @@ zr lib/show/search   →  zot.py        →  read zotero.sqlite (RO)
 zr parse <key>       →  parse.py      →  data/transcripts/<key>/paper.md
 zr related <key>     →  related.py    →  openalex.py (→ data/citations/)  +  zot dedup
 zr import <id>       →  import_.py    →  Zotero connector API  →  ~/Zotero/
+zr coll/tag/set      →  localapi.py   →  Zotero local Web API  →  ~/Zotero/
 zr notes <key>       →  notes.py      →  data/notes/<key>.md
 zr ws *              →  workspace.py  →  workspace/<project>/*
 zr web               →  web.py        →  serves workspace/ in a browser

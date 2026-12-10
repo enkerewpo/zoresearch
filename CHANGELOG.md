@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Edit the library from the command line through Zotero's local Web API
+  (Zotero 10 or newer): `zr coll add|rm|new`, `zr tag add|rm`, `zr set`.
+  Collections can be named by key, name, or `parent/child` path.
+- `zr auth` asks Zotero for a write key; the user approves it once in Zotero.
+- `zr doctor` reports whether writes are authorized.
+
 ## [0.2.3] - 2026-11-19
 
 ### Changed

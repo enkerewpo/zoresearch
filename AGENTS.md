@@ -9,8 +9,9 @@ research question.
 - **Zotero is the source of truth.** Items, PDFs, and metadata live in
   `~/Zotero/`. This tool reads `~/Zotero/zotero.sqlite` in **read-only** mode
   and never writes to it directly. New items are added through Zotero's local
-  connector API (same path browser extensions use), which means Zotero must be
-  running for imports to succeed.
+  connector API (same path browser extensions use), and edits to existing items
+  (collections, tags, fields) go through Zotero's local Web API, so Zotero must
+  be running for both.
 - **`data/` is a rebuildable cache.** Parsed PDFs, OpenAlex graph responses,
   and embeddings live there. Deleting it is safe — re-running CLI commands
   rebuilds what's needed. Do not put anything irreplaceable in `data/`.
@@ -72,6 +73,11 @@ zr related <key>                   # backward refs + forward citations, deduped 
 zr trends "<topic>"                # OpenAlex pull (years, venues, top-cited)
 zr import <doi|arxiv-id|url>       # add to Zotero (connector API)
 zr import <file.ris> -c <coll>     # hand-written records + local PDFs (L1), e.g. papers under review
+zr auth                            # one-time write access (user clicks Always Allow in Zotero)
+zr coll add|rm <coll> <item>...    # put items into / take them out of a collection
+zr coll new <name> [--parent P]    # create a collection
+zr tag add|rm <item> <tag>...      # tag / untag an item
+zr set <item> field=value...       # change metadata fields
 zr notes <key> [--append "..."]    # per-paper persistent notes
 zr ws init <name>                  # create a workspace for a new question
 zr ws add <name> <key|doi|...>     # add a seed paper
@@ -114,6 +120,9 @@ when possible and bring back conclusions, not raw text.
 - Never edit files under `~/Zotero/`.
 - Never call `zr import` without confirming the user wants the item added
   (Zotero will create a real attachment).
+- `zr coll`, `zr tag` and `zr set` change the user's real library. Run them
+  when the user asked for that change; never use the Zotero UI or its
+  JavaScript console instead.
 - When you write to `workspace/<project>/notes.md`, append rather than rewrite.
 - Per-paper notes (`zr notes`) accumulate; one section per analysis, dated.
 

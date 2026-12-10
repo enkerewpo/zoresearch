@@ -9,7 +9,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from . import import_, lore, notes as notes_mod, openalex, parse as parse_mod, related as related_mod, workspace as ws, zot
+from . import import_, localapi, lore, notes as notes_mod, openalex, parse as parse_mod, related as related_mod, workspace as ws, zot
 from .config import CONFIG, USER_CONFIG
 from .paths import DATA, NOTES, ROOT, TRANSCRIPTS, WORKSPACE, ZOTERO_DB, ensure_dirs
 
@@ -22,6 +22,10 @@ lib_app = typer.Typer(no_args_is_help=True, help="Browse and search the library.
 ws_app = typer.Typer(no_args_is_help=True, help="Research-question workspaces.")
 app.add_typer(lib_app, name="lib")
 app.add_typer(ws_app, name="ws")
+coll_app = typer.Typer(no_args_is_help=True, help="Put items into collections (writes to Zotero).")
+tag_app = typer.Typer(no_args_is_help=True, help="Tag items (writes to Zotero).")
+app.add_typer(coll_app, name="coll")
+app.add_typer(tag_app, name="tag")
 
 console = Console()
 
@@ -40,6 +44,12 @@ def doctor():
         st = zot.stats()
         rows.append(("library size", "info", f"{sum(st['by_type'].values())} papers, {st['pdf_attachments']} PDFs"))
     rows.append(("Zotero running", "ok" if zot.zotero_running() else "off", "needed for import"))
+    try:
+        sid = localapi.server_id()
+        rows.append(("Zotero writes", "ok" if localapi._load_key(sid) else "warn",
+                     "authorized" if localapi._load_key(sid) else "run `zr auth` once"))
+    except Exception as e:  # noqa: BLE001
+        rows.append(("Zotero writes", "warn", str(e)))
     try:
         zot.bbt_rpc("user.groups")
         rows.append(("Better BibTeX", "ok", "JSON-RPC reachable"))
@@ -445,3 +455,125 @@ def web(
 
 if __name__ == "__main__":
     app()
+
+
+# ---------- writes through Zotero's local API -------------------------------
+
+
+def _item_key(ref: str) -> str:
+    item = zot.get_item(ref)
+    return item.key if item else ref
+
+
+def _run(fn) -> None:
+    try:
+        fn()
+    except localapi.LocalAPIError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+
+
+@app.command()
+def auth():
+    """Get write access: Zotero shows a dialog, choose "Always Allow"."""
+    def go():
+        sid = localapi.server_id()
+        console.print("Answer the dialog in Zotero (choose Always Allow to keep the key)...")
+        localapi.authorize(sid)
+        console.print(f"authorized; key kept in {localapi.KEY_FILE}" if localapi._load_key(sid)
+                      else "allowed once; the key is spent after one write")
+    _run(go)
+
+
+def _set_collection(collection: str, items: list[str], add: bool) -> None:
+    lib = localapi.Library()
+    ckey = localapi.resolve_collection(lib.collections(), collection)
+    for ref in items:
+        it = lib.item(_item_key(ref))
+        cols = it["data"]["collections"]
+        if (ckey in cols) == add:
+            console.print(f"  [dim]unchanged[/dim]  {it['key']}  {it['data'].get('title', '')[:70]}")
+            continue
+        new = cols + [ckey] if add else [c for c in cols if c != ckey]
+        lib.patch_item(it, {"collections": new})
+        console.print(f"  {'added' if add else 'removed':>9}  {it['key']}  {it['data'].get('title', '')[:70]}")
+
+
+@coll_app.command("add")
+def coll_add(
+    collection: str = typer.Argument(..., help="collection key, name, or parent/child path"),
+    items: list[str] = typer.Argument(..., help="item keys or citekeys"),
+):
+    """Add items to a collection."""
+    _run(lambda: _set_collection(collection, items, add=True))
+
+
+@coll_app.command("rm")
+def coll_rm(
+    collection: str = typer.Argument(..., help="collection key, name, or parent/child path"),
+    items: list[str] = typer.Argument(..., help="item keys or citekeys"),
+):
+    """Remove items from a collection. The items stay in the library."""
+    _run(lambda: _set_collection(collection, items, add=False))
+
+
+@coll_app.command("new")
+def coll_new(name: str, parent: str = typer.Option(None, "--parent", "-p", help="parent collection")):
+    """Create a collection."""
+    def go():
+        lib = localapi.Library()
+        pkey = localapi.resolve_collection(lib.collections(), parent) if parent else None
+        console.print(lib.create_collection(name, pkey))
+    _run(go)
+
+
+def _set_tags(ref: str, tags: list[str], add: bool) -> None:
+    lib = localapi.Library()
+    it = lib.item(_item_key(ref))
+    have = it["data"]["tags"]
+    names = {t["tag"] for t in have}
+    if add:
+        new = have + [{"tag": t} for t in tags if t not in names]
+    else:
+        new = [t for t in have if t["tag"] not in tags]
+    if new == have:
+        console.print("unchanged")
+        return
+    lib.patch_item(it, {"tags": new})
+    console.print(", ".join(t["tag"] for t in new) or "(no tags)")
+
+
+@tag_app.command("add")
+def tag_add(item: str, tags: list[str]):
+    """Add tags to an item."""
+    _run(lambda: _set_tags(item, tags, add=True))
+
+
+@tag_app.command("rm")
+def tag_rm(item: str, tags: list[str]):
+    """Remove tags from an item."""
+    _run(lambda: _set_tags(item, tags, add=False))
+
+
+@app.command("set")
+def set_fields(
+    item: str,
+    fields: list[str] = typer.Argument(..., help="field=value, e.g. date=2026-10-16 extra='...'"),
+):
+    """Change metadata fields of an item."""
+    def go():
+        changes = {}
+        for f in fields:
+            name, sep, value = f.partition("=")
+            if not sep:
+                raise localapi.LocalAPIError(f"expected field=value, got {f!r}")
+            changes[name] = value
+        lib = localapi.Library()
+        it = lib.item(_item_key(item))
+        unknown = [n for n in changes if n not in it["data"]]
+        if unknown:
+            raise localapi.LocalAPIError(f"{it['data']['itemType']} has no field {', '.join(unknown)}")
+        lib.patch_item(it, changes)
+        for n, v in changes.items():
+            console.print(f"  {n}: {it['data'][n]!r} -> {v!r}")
+    _run(go)

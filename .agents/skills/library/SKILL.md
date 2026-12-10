@@ -26,7 +26,13 @@ zr lib list --type journalArticle  # filter by type
 zr lib search "<query>"            # substring search (title/abstract/tags)
 zr show <key|citekey>              # one item: metadata, abstract, attachment, notes
 zr annotations <key>               # user highlights from the PDF
+zr coll add "<collection>" <key>...  # file items into a collection (writes)
+zr tag add <key> <tag>...          # tag an item (writes)
+zr set <key> field=value           # fix a metadata field (writes)
 ```
+
+Writes need Zotero 10 and a one-time `zr auth`. Only write when the user asked
+for the change.
 
 ## Workflow
 

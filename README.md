@@ -11,7 +11,7 @@
 
 A small research copilot built on top of a local Zotero library. It browses what you already have, finds the related work you don't, keeps workspaces around a research question, and keeps durable per-paper notes.
 
-Zotero stays the source of truth — `zotero.sqlite` is read-only from this tool's perspective, and any new items are pushed in through Zotero's own connector API. Nothing in `~/Zotero/` gets rewritten by hand.
+Zotero stays the source of truth — `zotero.sqlite` is read-only from this tool's perspective. New items go in through Zotero's connector API, and edits (collections, tags, fields) through Zotero's own local Web API. Nothing in `~/Zotero/` gets rewritten by hand.
 
 ## What it does
 
@@ -21,6 +21,7 @@ The `zr` CLI is the load-bearing layer; the skills under `.agents/skills/` are t
 - **Parse PDFs** into multimodal Markdown transcripts (figures + tables preserved) that an LLM can actually reason over — MinerU as the default engine, `pymupdf4llm` as the zero-config fallback.
 - **Find related work** via a citation graph (OpenAlex) for a seed paper or a whole workspace, deduplicated against your library, and **import** the missing items back into Zotero.
 - **Analyse trends & gaps** for a topic, grounded in your own library plus OpenAlex.
+- **Organise the library** from the command line: put items into collections, tag them, and fix metadata fields, through Zotero's local API.
 - **Keep per-paper notes** that survive across sessions.
 - **Read in the browser** — `zr web` serves your workspaces as a clean reader with KaTeX math, syntax highlighting, and clickable citation links, and renders any `format: slides` document as a self-contained 16:9 slide deck (print-to-PDF ready).
 
@@ -91,6 +92,11 @@ Open the directory with a coding agent: it reads `AGENTS.md` and the skills unde
 | `zr related <key>` | backward refs + forward citations, deduped vs library |
 | `zr trends "<topic>"` | OpenAlex pull (years, venues, top-cited) |
 | `zr import <doi\|arxiv\|url\|file.ris>` | add to Zotero via the connector; a `.ris` file adds hand-written records with their local PDFs (`L1`) |
+| `zr auth` | grant write access once: Zotero shows a dialog, choose *Always Allow* |
+| `zr coll add\|rm <collection> <item>...` | put items into, or take them out of, a collection (key, name, or `parent/child` path) |
+| `zr coll new <name> [--parent P]` | create a collection |
+| `zr tag add\|rm <item> <tag>...` | tag or untag an item |
+| `zr set <item> <field>=<value>...` | change metadata fields |
 | `zr notes <key> [--append "..."]` | durable per-paper notes |
 | `zr ws init <name> [-q "..."]` | create a workspace for a question |
 | `zr ws add <name> <seed>` | add a seed paper (Zotero key / DOI / arXiv / url) |
@@ -155,7 +161,8 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for the module map, data flow, and how to a
 - Developed and tested on macOS.
 - The MinerU token lives at `~/.zoresearch/config.toml` (mode `600`, outside the repo).
 - The citation graph uses OpenAlex — no API key required.
-- This tool **never** writes to `~/Zotero/zotero.sqlite`; imports go through the connector API, which is why Zotero has to be running.
+- This tool **never** writes to `~/Zotero/zotero.sqlite`. Imports go through the connector API and edits through Zotero's local Web API (Zotero 10 or newer), which is why Zotero has to be running. Every edit sends the version it read, so a change you make in the Zotero window at the same moment is not overwritten.
+- The write key from `zr auth` is kept in `~/.zoresearch/local-api.json` (mode `600`).
 - `data/` and `workspace/` are rebuildable / personal and are gitignored.
 
 ## License
